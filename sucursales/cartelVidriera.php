@@ -44,7 +44,7 @@ $XLG_TITULO    = 'Carteles de precios';
 $XLG_COL_CLASE = 'xlg-col--ancha';
 include XLG_ROOT . '/xlgestion/views/layout_apertura.php';
 
-$cvVer = '1';
+$cvVer = '2';
 ?>
 
 <link rel="stylesheet" href="css/carteles.css?v=<?= $cvVer ?>">

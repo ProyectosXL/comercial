@@ -285,6 +285,12 @@
                     <i class="bi bi-graph-up-arrow me-2"></i> Indicadores
                 </button>
             </li>
+            <li class="nav-item">
+                <button class="nav-link fw-bold text-secondary" id="tab-configuraciones" data-bs-toggle="tab"
+                    data-bs-target="#panel-configuraciones" type="button" role="tab">
+                    <i class="bi bi-gear-fill me-2"></i> Configuraciones
+                </button>
+            </li>
         </ul>
 
         <div class="tab-content" id="gestionTabsContent">
@@ -811,6 +817,42 @@
 
                 </div>
             </div> <!-- FIN PANEL INDICADORES -->
+
+            <!-- PANEL 4: CONFIGURACIONES -->
+            <div class="tab-pane fade" id="panel-configuraciones" role="tabpanel">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h5 class="mb-0"><i class="bi bi-list-ol me-2"></i> Orden de Locales en Desplegables</h5>
+                        <div class="d-flex gap-2">
+                            <button type="button" id="cfg_btnOrdenAZ" class="btn btn-outline-light btn-sm" title="Ordenar alfabéticamente (sin guardar aún)">
+                                <i class="bi bi-sort-alpha-down me-1"></i> Ordenar A-Z
+                            </button>
+                            <button type="button" id="cfg_btnRecargarOrden" class="btn btn-outline-light btn-sm" title="Descartar cambios sin guardar">
+                                <i class="bi bi-arrow-clockwise me-1"></i> Recargar
+                            </button>
+                            <button type="button" id="cfg_btnGuardarOrden" class="btn btn-success btn-sm fw-bold">
+                                <i class="bi bi-save me-1"></i> Guardar Orden
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert alert-info py-2 px-3 mb-3 d-flex align-items-center gap-2 small">
+                            <i class="bi bi-info-circle-fill fs-5"></i>
+                            <div>
+                                Arrastrá cada local o usá las flechas <strong>↑ / ↓</strong> para definir el orden en el que aparecerán los locales en <strong>todos los desplegables</strong> del sistema (Planificación Semanal, Plantillas Base, Indicadores, RRHH, Mi Local y Excel). Al finalizar, presioná <strong>Guardar Orden</strong>.
+                            </div>
+                        </div>
+
+                        <div id="cfg_alertaEstado" class="d-none mb-3"></div>
+
+                        <div id="cfg_listaLocalesContainer" style="max-width: 680px;">
+                            <div class="text-center text-muted py-4">
+                                <div class="spinner-border spinner-border-sm text-primary me-2"></div> Cargando locales...
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div> <!-- FIN PANEL CONFIGURACIONES -->
 
         </div>
     </div>
@@ -1496,10 +1538,11 @@
     <!-- SCRIPTS -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="assets/js/horarios.js?v=4.0"></script>
-    <script src="assets/js/plantillas.js?v=1.1"></script>
+    <script src="assets/js/horarios.js?v=4.3"></script>
+    <script src="assets/js/plantillas.js?v=1.3"></script>
     <script src="assets/js/indicadores-integrado.js?v=1.1"></script>
     <script src="assets/js/banco-horas.js?v=1.0"></script>
+    <script src="assets/js/configuraciones.js?v=1.0"></script>
 
     <!-- Flatpickr JS -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>

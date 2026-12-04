@@ -11,8 +11,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const clearSmallTagsBtn = document.getElementById('clearSmallTagsBtn');
     const loadingOverlay = document.getElementById('loadingOverlay');
     
-    // Arreglo para almacenar los códigos de etiquetas añadidos
-    let addedCodes = [];
     // Contador para IDs únicos de alertas
     let alertCounter = 0;
     
@@ -142,14 +140,6 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
-        // Verificar si el código ya fue añadido
-        if (addedCodes.includes(codigo)) {
-            showAlert('Este código ya ha sido añadido.', 'warning');
-            smallTagCode.value = '';
-            smallTagCode.focus();
-            return;
-        }
-        
         showLoading();
         
         // Enviar solicitud al servidor
@@ -184,9 +174,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 hideLoading();
                 return;
             }
-            
-            // Añadir el código a la lista de códigos añadidos
-            addedCodes.push(codigo);
             
             // Crear la etiqueta pequeña
             const smallTag = document.createElement('div');
@@ -246,11 +233,6 @@ document.addEventListener('DOMContentLoaded', function() {
             // Configurar botón de eliminar
             const removeButton = smallTag.querySelector('.remove-tag');
             removeButton.addEventListener('click', function() {
-                const codigo = smallTag.dataset.codigo;
-                const index = addedCodes.indexOf(codigo);
-                if (index !== -1) {
-                    addedCodes.splice(index, 1);
-                }
                 smallTag.remove();
                 
                 // Actualizar estado del botón de imprimir
@@ -325,7 +307,6 @@ document.addEventListener('DOMContentLoaded', function() {
         
         if (confirm('¿Está seguro de que desea eliminar todas las etiquetas?')) {
             smallTagsContainer.innerHTML = '';
-            addedCodes = [];
             updatePrintButtonState();
             showAlert('Todas las etiquetas han sido eliminadas.', 'success');
         }

@@ -204,13 +204,14 @@ $(document).ready(function () {
                 filasHTML += '</div>';
                 filasHTML += '</td>';
 
-                // Columna Totales
+                // Columna Totales (idéntica al personal titular: H, P, A, D y Saldo)
                 filasHTML += '<td class="total-horas-empleado align-middle p-1">';
                 filasHTML += '<div class="d-flex flex-column align-items-center" style="font-size: 0.85rem; line-height: 1.1;">';
-                filasHTML += '<span class="text-success fw-bold">H: <span class="total-n">0</span></span>';
-                filasHTML += '<span class="text-primary fw-bold">E: <span class="total-e">0</span></span>';
-                filasHTML += '<span class="text-warning fw-bold">D: <span class="total-d">0</span></span>';
-                filasHTML += '<span class="badge bg-light text-secondary border mt-1 total-saldo-container" title="Banco de Horas (Deuda)" style="font-size:0.9em;">';
+                filasHTML += '<span class="text-success fw-bold" title="Horas Normales (H: Base + Caja)">H: <span class="total-n">0</span></span>';
+                filasHTML += '<span class="text-pink fw-bold" title="Horas de Permiso (P)" style="color: #d63384;">P: <span class="total-p">0</span></span>';
+                filasHTML += '<span class="text-primary fw-bold" title="Horas Adicionales (A)">A: <span class="total-e">0</span></span>';
+                filasHTML += '<span class="text-warning fw-bold" title="Horas Devuelve (D)">D: <span class="total-d">0</span></span>';
+                filasHTML += '<span class="badge bg-light text-secondary border mt-3 total-saldo-container" title="Banco de Horas (Deuda)" style="font-size:0.9em;">';
                 filasHTML += 'Saldo: <span class="total-saldo">0</span>';
                 filasHTML += '</span>';
                 filasHTML += '</div>';
