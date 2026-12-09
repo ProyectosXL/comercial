@@ -27,9 +27,22 @@ class AltaMuestras {
         $conn = $this->getConnCentral();
         if (!$conn) throw new Exception("No se pudo conectar a la base central");
 
-        sqlsrv_query($conn, "TRUNCATE TABLE temAjusteRecodificacion");
-        sqlsrv_query($conn, "TRUNCATE TABLE EB_ProcResults");
+        foreach (['temAjusteRecodificacion', 'EB_ProcResults'] as $tabla) {
+            if (!sqlsrv_query($conn, "TRUNCATE TABLE $tabla")) {
+                throw new Exception("No se pudo vaciar la tabla $tabla: " . $this->formatearErroresSql(sqlsrv_errors(SQLSRV_ERR_ERRORS)));
+            }
+        }
         return true;
+    }
+
+    /** Devuelve las filas cargadas en la tabla temporal, para verificar la importación. */
+    public function contarFilas() {
+        $conn = $this->getConnCentral();
+        if (!$conn) throw new Exception("No se pudo conectar a la base central");
+        $stmt = sqlsrv_query($conn, "SELECT COUNT(*) AS n FROM temAjusteRecodificacion");
+        if (!$stmt) throw new Exception("No se pudo verificar la importación: " . $this->formatearErroresSql(sqlsrv_errors(SQLSRV_ERR_ERRORS)));
+        $r = sqlsrv_fetch_array($stmt, SQLSRV_FETCH_ASSOC);
+        return (int)($r['n'] ?? 0);
     }
 
     public function insertarFilas($filas) {
@@ -94,17 +107,49 @@ class AltaMuestras {
         sqlsrv_query($conn, $sql, $param);
     }
 
+    /**
+     * Convierte sqlsrv_errors() en un texto legible (sin el prefijo del driver ODBC).
+     */
+    private function formatearErroresSql($errores) {
+        if (empty($errores)) return '';
+        $msgs = [];
+        foreach ($errores as $e) {
+            $msg = preg_replace('/^(\[[^\]]+\])+/', '', $e['message'] ?? '');
+            $msgs[] = trim($msg) . " (SQLSTATE {$e['SQLSTATE']}, código {$e['code']})";
+        }
+        return implode(' | ', array_unique($msgs));
+    }
+
     private function ejecutarSpUnaVez($conn) {
         $sql = "{CALL [EB_RecodificacionV1.2]}";
         $stmt = sqlsrv_query($conn, $sql);
+        $erroresSql = [];
 
-        if (!$stmt) {
+        if ($stmt === false) {
+            $erroresSql = sqlsrv_errors(SQLSRV_ERR_ERRORS) ?: [];
+        } else {
+            // Consumir todos los result sets del SP: sin esto el SP puede quedar a medio
+            // ejecutar y los errores que ocurren después del primer resultado se pierden.
+            do {
+                if (sqlsrv_num_fields($stmt) > 0) {
+                    while (sqlsrv_fetch($stmt)) {}
+                }
+                $next = sqlsrv_next_result($stmt);
+            } while ($next === true);
+
+            if ($next === false) {
+                $erroresSql = sqlsrv_errors(SQLSRV_ERR_ERRORS) ?: [];
+            }
+            sqlsrv_free_stmt($stmt);
+        }
+
+        if (!empty($erroresSql)) {
+            $mensajeSql = $this->formatearErroresSql($erroresSql);
             $filasConError = $this->obtenerFilasConError($conn);
             if (empty($filasConError)) {
-                $err = sqlsrv_errors();
-                throw new Exception("Error al ejecutar [EB_RecodificacionV1.2]: " . print_r($err, true));
+                throw new Exception("Error al ejecutar [EB_RecodificacionV1.2]: " . $mensajeSql);
             }
-            return [false, [], $filasConError];
+            return [false, [], $filasConError, $mensajeSql];
         }
 
         // Consultar resultados del proceso
@@ -118,14 +163,14 @@ class AltaMuestras {
             sqlsrv_free_stmt($stmtProc);
         }
 
-        return [true, $mensajesProceso, []];
+        return [true, $mensajesProceso, [], ''];
     }
 
     public function ejecutarAjuste() {
         $conn = $this->getConnCentral();
         if (!$conn) throw new Exception("No se pudo conectar a la base central");
 
-        list($exito, $mensajesProceso, $filasError) = $this->ejecutarSpUnaVez($conn);
+        list($exito, $mensajesProceso, $filasError, $mensajeSql) = $this->ejecutarSpUnaVez($conn);
 
         if ($exito) {
             return [
@@ -149,8 +194,11 @@ class AltaMuestras {
         }
 
         if (!empty($erroresBloqueantes)) {
+            $n = count($erroresBloqueantes);
             return [
                 'ejecutado'        => false,
+                'error'            => "No se aplicó ningún ajuste: $n fila(s) tienen ubicación o artículo inválido "
+                                    . "(detalle en la tabla de abajo). Corregilas o quitalas, volvé a importar y ejecutá de nuevo.",
                 'mensajes_proceso' => [],
                 'resultado_filas'  => $filasError,
                 'filas_procesadas' => [],
@@ -165,6 +213,7 @@ class AltaMuestras {
         if (empty($pendientes)) {
             return [
                 'ejecutado'        => false,
+                'error'            => 'Todas las filas fueron omitidas por stock insuficiente; no quedó nada para ajustar.',
                 'mensajes_proceso' => [],
                 'resultado_filas'  => [],
                 'filas_procesadas' => [],
@@ -172,15 +221,16 @@ class AltaMuestras {
             ];
         }
 
-        list($exito2, $mensajesProceso2, $filasError2) = $this->ejecutarSpUnaVez($conn);
+        list($exito2, $mensajesProceso2, $filasError2, $mensajeSql2) = $this->ejecutarSpUnaVez($conn);
 
         if (!$exito2) {
             return [
                 'ejecutado'        => false,
+                'error'            => 'Falló el reintento (sin las filas con stock insuficiente): ' . $mensajeSql2,
                 'mensajes_proceso' => [],
                 'resultado_filas'  => $filasError2,
                 'filas_procesadas' => [],
-                'filas_omitidas'   => [],
+                'filas_omitidas'   => $filasStockInsuficiente,
             ];
         }
 

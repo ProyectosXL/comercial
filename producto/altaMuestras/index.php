@@ -199,7 +199,7 @@ Auth::exigir();
                     <button type="button" id="btn-importar" class="btn btn-primary fw-bold d-flex align-items-center gap-2 px-3 py-2">
                         <i class="bi bi-box-arrow-in-down fs-5"></i> Confirmar e Importar
                     </button>
-                    <button type="button" id="btn-ejecutar" class="btn btn-success fw-bold d-flex align-items-center gap-2 px-3 py-2" style="display:none;">
+                    <button type="button" id="btn-ejecutar" class="btn btn-success fw-bold align-items-center gap-2 px-3 py-2" style="display:none;">
                         <i class="bi bi-play-circle fs-5"></i> Ejecutar Alta de Muestras
                     </button>
                 </div>
@@ -328,6 +328,31 @@ Auth::exigir();
 
     <script>
         let filasCargadas = [];
+        // true solo cuando las filas que están en pantalla se importaron a la base.
+        // Cualquier cambio en la vista previa lo vuelve a false: así no se ejecuta con datos viejos.
+        let loteImportado = false;
+
+        function escapeHtml(s) {
+            return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        // Lee la respuesta como texto y la parsea; si no es JSON (p.ej. error fatal de PHP o timeout)
+        // lanza un error con el contenido real para poder mostrarlo.
+        async function leerJson(res) {
+            // fetch con redirect:'manual' → una redirección (al login) llega como 'opaqueredirect'.
+            if (res.type === 'opaqueredirect') {
+                const e = new Error('Tu sesión expiró. Iniciá sesión de nuevo y volvé a esta pantalla.');
+                e.auth = true;
+                throw e;
+            }
+            const texto = await res.text();
+            try {
+                return JSON.parse(texto);
+            } catch (e) {
+                const limpio = texto.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+                throw new Error(`Respuesta inválida del servidor (HTTP ${res.status}): ${limpio.substring(0, 500) || 'respuesta vacía'}`);
+            }
+        }
 
         // Previsualizar texto pegado
         document.getElementById('btn-previsualizar').addEventListener('click', function() {
@@ -440,6 +465,7 @@ Auth::exigir();
             badgeCount.textContent = `${filasCargadas.length} filas`;
             badgeUnits.textContent = `${totalUnidades} unidades`;
 
+            loteImportado = false;
             document.getElementById('btn-ejecutar').style.display = 'none';
             document.getElementById('seccion-resultados').style.display = 'none';
         }
@@ -465,25 +491,39 @@ Auth::exigir();
             try {
                 const res = await fetch('controller/muestras_ajax.php?accion=importar', {
                     method: 'POST',
+                    redirect: 'manual',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ filas: payloadFilas })
                 });
-                const data = await res.json();
+                const data = await leerJson(res);
                 Swal.close();
 
                 if (data.ok) {
+                    // Lote nuevo: el resultado de una ejecución anterior ya no aplica.
+                    localStorage.removeItem('altaMuestras.jobId');
+                    loteImportado = true;
+                    document.getElementById('seccion-resultados').style.display = 'none';
                     document.getElementById('btn-ejecutar').style.display = 'inline-flex';
-                    Swal.fire('¡Datos Importados!', `Se importaron ${data.importadas} filas correctamente. Ahora podés presionar "Ejecutar Alta de Muestras".`, 'success');
+                    document.getElementById('btn-ejecutar').disabled = false;
+                    Swal.fire('¡Datos Importados!', `Se importaron y verificaron ${data.importadas} filas en la base (${data.hora || ''}). Ahora podés presionar "Ejecutar Alta de Muestras".`, 'success');
                 } else {
                     Swal.fire('Error al importar', data.errores ? data.errores.join('<br>') : (data.error || 'Error desconocido'), 'error');
                 }
             } catch (err) {
-                Swal.fire('Error', 'No se pudo conectar con el servidor.', 'error');
+                Swal.fire('Error al importar', escapeHtml(err.message || 'No se pudo conectar con el servidor.'), 'error');
             }
         });
 
         // Ejecutar Alta de Muestras
+        const JOB_KEY = 'altaMuestras.jobId';
+
         document.getElementById('btn-ejecutar').addEventListener('click', function() {
+            if (!loteImportado) {
+                Swal.fire('Primero importá los datos',
+                    'Lo que ves en la vista previa todavía no está cargado en la base. Presioná "Confirmar e Importar" y después ejecutá.',
+                    'warning');
+                return;
+            }
             Swal.fire({
                 title: '¿Confirmar ejecución de alta de muestras?',
                 text: 'Esta acción aplicará el ajuste real de stock en el sistema.',
@@ -495,97 +535,218 @@ Auth::exigir();
             }).then(async (result) => {
                 if (!result.isConfirmed) return;
 
-                Swal.fire({
-                    title: 'Procesando ajuste...',
-                    text: 'Ejecutando procedimiento de recodificación y ajuste',
-                    allowOutsideClick: false,
-                    didOpen: () => Swal.showLoading()
-                });
+                mostrarProcesando('Ejecutando procedimiento de recodificación y ajuste.');
 
                 try {
                     const res = await fetch('controller/muestras_ajax.php?accion=ejecutar', {
-                        method: 'POST'
+                        method: 'POST',
+                        redirect: 'manual'
                     });
-                    const data = await res.json();
-                    Swal.close();
-
-                    const secRes = document.getElementById('seccion-resultados');
-                    const alertasDiv = document.getElementById('alertas-resultado');
-                    secRes.style.display = 'block';
-
-                    if (data.ok) {
-                        alertasDiv.innerHTML = `
-                            <div class="alert alert-success">
-                                <h5 class="fw-bold mb-1"><i class="bi bi-check-circle-fill"></i> ¡Alta de Muestras Ejecutada con Éxito!</h5>
-                                <p class="mb-0 small">Los movimientos fueron aplicados correctamente al inventario.</p>
-                            </div>`;
-
-                        // Mostrar tabla procesadas
-                        if (data.filas_procesadas && data.filas_procesadas.length > 0) {
-                            const bProc = document.getElementById('bloque-procesadas');
-                            const tbodyProc = document.querySelector('#tabla-procesadas tbody');
-                            tbodyProc.innerHTML = '';
-                            data.filas_procesadas.forEach(p => {
-                                tbodyProc.innerHTML += `
-                                    <tr>
-                                        <td class="font-monospace">${p.CodigoUbicacion}</td>
-                                        <td><strong>${p.CodigoArticulo}</strong></td>
-                                        <td class="text-center text-success fw-bold">+${p.CantidadAjuste}</td>
-                                    </tr>`;
-                            });
-                            bProc.style.display = 'block';
-                        }
-
-                        // Mostrar tabla omitidas
-                        if (data.filas_omitidas && data.filas_omitidas.length > 0) {
-                            const bOmit = document.getElementById('bloque-omitidas');
-                            document.getElementById('contador-omitidas').textContent = data.filas_omitidas.length;
-                            const tbodyOmit = document.querySelector('#tabla-omitidas tbody');
-                            tbodyOmit.innerHTML = '';
-                            data.filas_omitidas.forEach(o => {
-                                tbodyOmit.innerHTML += `
-                                    <tr>
-                                        <td class="font-monospace">${o.CodigoUbicacion}</td>
-                                        <td><strong>${o.CodigoArticulo}</strong></td>
-                                        <td class="text-center">${o.CantidadAjuste}</td>
-                                        <td><span class="badge bg-warning text-dark">${o.Resultado}</span></td>
-                                    </tr>`;
-                            });
-                            bOmit.style.display = 'block';
-                        }
-
-                        Swal.fire('¡Éxito!', 'Ajuste de muestras completado con éxito.', 'success');
-
-                    } else {
-                        alertasDiv.innerHTML = `
-                            <div class="alert alert-danger">
-                                <h5 class="fw-bold mb-1"><i class="bi bi-x-circle-fill"></i> El lote no pudo ser aplicado</h5>
-                                <p class="mb-0 small">Se encontraron errores en los datos que impiden realizar el movimiento.</p>
-                            </div>`;
-
-                        if (data.resultado_filas && data.resultado_filas.length > 0) {
-                            const bErr = document.getElementById('bloque-errores');
-                            const tbodyErr = document.querySelector('#tabla-errores tbody');
-                            tbodyErr.innerHTML = '';
-                            data.resultado_filas.forEach(e => {
-                                tbodyErr.innerHTML += `
-                                    <tr>
-                                        <td class="font-monospace">${e.CodigoUbicacion}</td>
-                                        <td><strong>${e.CodigoArticulo}</strong></td>
-                                        <td class="text-center">${e.CantidadAjuste}</td>
-                                        <td class="text-danger fw-bold">${e.Resultado}</td>
-                                    </tr>`;
-                            });
-                            bErr.style.display = 'block';
-                        }
-
-                        Swal.fire('Errores detectados', 'Revisá los errores listados abajo para corregirlos.', 'error');
+                    const inicio = await leerJson(res);
+                    if (inicio.status === 'auth') {
+                        const e = new Error(inicio.error); e.auth = true; throw e;
                     }
+                    if (!inicio.jobId) {
+                        throw new Error(inicio.error || 'El servidor no devolvió el identificador de la ejecución.');
+                    }
+                    if (!inicio.ok && inicio.error) {
+                        // Ya había una ejecución en curso: seguimos esa.
+                        mostrarProcesando(escapeHtml(inicio.error));
+                    }
+                    await seguirJob(inicio.jobId);
                 } catch (err) {
-                    Swal.fire('Error', 'Ocurrió un error al procesar el alta.', 'error');
+                    mostrarErrorGeneral(err);
                 }
             });
         });
+
+        function mostrarProcesando(texto) {
+            Swal.fire({
+                title: 'Procesando ajuste...',
+                html: texto + '<br><small class="text-muted">Con lotes grandes puede tardar varios minutos. No cierres esta pestaña.</small><br><small id="swal-tiempo" class="text-muted"></small>',
+                allowOutsideClick: false,
+                showConfirmButton: false,
+                didOpen: () => Swal.showLoading()
+            });
+        }
+
+        // Sigue una ejecución en segundo plano hasta que termina y muestra el resultado.
+        async function seguirJob(jobId, retomada = false) {
+            // Se guarda para poder retomarla si la página se recarga o la sesión expira.
+            localStorage.setItem(JOB_KEY, jobId);
+            const btnEjec = document.getElementById('btn-ejecutar');
+            const btnImp = document.getElementById('btn-importar');
+            btnEjec.disabled = true;
+            btnImp.disabled = true;
+
+            let data;
+            try {
+                data = await esperarResultado(jobId);
+            } catch (err) {
+                btnImp.disabled = false;
+                throw err; // el jobId queda guardado: se retoma al volver a la pantalla
+            }
+            btnImp.disabled = false;
+            localStorage.removeItem(JOB_KEY);
+
+            Swal.close();
+            // Ya se ejecutó: para volver a ejecutar hay que importar de nuevo (evita duplicar el ajuste).
+            loteImportado = false;
+            btnEjec.style.display = 'none';
+            btnEjec.disabled = false;
+            mostrarResultado(data, retomada);
+        }
+
+        function mostrarResultado(data, retomada = false) {
+            const secRes = document.getElementById('seccion-resultados');
+            const alertasDiv = document.getElementById('alertas-resultado');
+            secRes.style.display = 'block';
+            ['bloque-procesadas', 'bloque-omitidas', 'bloque-errores'].forEach(id => document.getElementById(id).style.display = 'none');
+
+            // Identificar a qué ejecución corresponde el resultado (evita confundirlo con un lote nuevo).
+            const hora = data.inicio ? data.inicio.substring(11, 16) : '';
+            const cabecera = retomada
+                ? `<div class="alert alert-info small mb-2"><i class="bi bi-clock-history"></i> Este es el resultado de una <strong>ejecución anterior</strong>${hora ? ` (iniciada a las ${hora})` : ''}, recuperado al abrir la pantalla. Si corregiste datos, volvé a importarlos.</div>`
+                : (hora ? `<div class="text-muted small mb-2"><i class="bi bi-clock"></i> Ejecución iniciada a las ${hora}</div>` : '');
+
+            if (data.ok) {
+                alertasDiv.innerHTML = cabecera + `
+                    <div class="alert alert-success">
+                        <h5 class="fw-bold mb-1"><i class="bi bi-check-circle-fill"></i> ¡Alta de Muestras Ejecutada con Éxito!</h5>
+                        <p class="mb-0 small">Los movimientos fueron aplicados correctamente al inventario.</p>
+                    </div>`;
+
+                if (data.filas_procesadas && data.filas_procesadas.length > 0) {
+                    const tbodyProc = document.querySelector('#tabla-procesadas tbody');
+                    tbodyProc.innerHTML = data.filas_procesadas.map(p => `
+                        <tr>
+                            <td class="font-monospace">${escapeHtml(p.CodigoUbicacion)}</td>
+                            <td><strong>${escapeHtml(p.CodigoArticulo)}</strong></td>
+                            <td class="text-center text-success fw-bold">+${escapeHtml(p.CantidadAjuste)}</td>
+                        </tr>`).join('');
+                    document.getElementById('bloque-procesadas').style.display = 'block';
+                }
+
+                mostrarOmitidas(data.filas_omitidas);
+                Swal.fire('¡Éxito!', 'Ajuste de muestras completado con éxito.', 'success');
+                return;
+            }
+
+            const motivo = data.error
+                ? escapeHtml(data.error)
+                : 'Se encontraron errores en los datos que impiden realizar el movimiento.';
+            alertasDiv.innerHTML = cabecera + `
+                <div class="alert alert-danger">
+                    <h5 class="fw-bold mb-1"><i class="bi bi-x-circle-fill"></i> El lote no pudo ser aplicado</h5>
+                    <p class="mb-0 small" style="white-space:pre-wrap;">${motivo}</p>
+                </div>`;
+
+            mostrarOmitidas(data.filas_omitidas);
+
+            if (data.resultado_filas && data.resultado_filas.length > 0) {
+                const tbodyErr = document.querySelector('#tabla-errores tbody');
+                tbodyErr.innerHTML = data.resultado_filas.map(e => `
+                    <tr>
+                        <td class="font-monospace">${escapeHtml(e.CodigoUbicacion)}</td>
+                        <td><strong>${escapeHtml(e.CodigoArticulo)}</strong></td>
+                        <td class="text-center">${escapeHtml(e.CantidadAjuste)}</td>
+                        <td class="text-danger fw-bold">${escapeHtml(e.Resultado)}</td>
+                    </tr>`).join('');
+                document.getElementById('bloque-errores').style.display = 'block';
+            }
+
+            Swal.fire('Errores detectados', motivo, 'error');
+        }
+
+        function mostrarErrorGeneral(err) {
+            const titulo = err.auth ? 'Sesión expirada' : 'Ocurrió un error al procesar el alta';
+            let detalle = err.message || 'Error desconocido.';
+            if (err.auth && localStorage.getItem(JOB_KEY)) {
+                detalle += ' El ajuste sigue corriendo en el servidor: cuando vuelvas a entrar a esta pantalla se mostrará su resultado. No lo ejecutes de nuevo.';
+            }
+            document.getElementById('seccion-resultados').style.display = 'block';
+            document.getElementById('alertas-resultado').innerHTML = `
+                <div class="alert ${err.auth ? 'alert-warning' : 'alert-danger'}">
+                    <h5 class="fw-bold mb-1"><i class="bi bi-x-circle-fill"></i> ${titulo}</h5>
+                    <p class="mb-0 small" style="white-space:pre-wrap;">${escapeHtml(detalle)}</p>
+                </div>`;
+            Swal.fire({
+                title: titulo,
+                text: detalle,
+                icon: err.auth ? 'warning' : 'error',
+                confirmButtonText: err.auth ? 'Ir a iniciar sesión' : 'Aceptar'
+            }).then(r => {
+                if (err.auth && r.isConfirmed) {
+                    window.location.href = '/sistemas/login.php?next=' + encodeURIComponent(window.location.pathname);
+                }
+            });
+        }
+
+        // Consulta el estado de la ejecución en segundo plano hasta que termine.
+        async function esperarResultado(jobId) {
+            const desde = Date.now();
+            let fallosSeguidos = 0;
+            while (true) {
+                await new Promise(r => setTimeout(r, 4000));
+                const seg = Math.round((Date.now() - desde) / 1000);
+                const lbl = document.getElementById('swal-tiempo');
+                if (lbl) lbl.textContent = `Tiempo transcurrido: ${Math.floor(seg / 60)}m ${seg % 60}s`;
+
+                let estado;
+                try {
+                    const res = await fetch(`controller/muestras_ajax.php?accion=estado&jobId=${encodeURIComponent(jobId)}`,
+                        { cache: 'no-store', redirect: 'manual' });
+                    estado = await leerJson(res);
+                    fallosSeguidos = 0;
+                } catch (e) {
+                    if (e.auth) throw e; // sesión expirada: reintentar no sirve
+                    // Un corte puntual (504, red) no significa que el ajuste falló: seguimos preguntando.
+                    if (++fallosSeguidos >= 10) {
+                        throw new Error('Se perdió la comunicación con el servidor mientras se ejecutaba el ajuste. ' +
+                            'El proceso puede haber terminado igual: recargá esta pantalla para ver el resultado antes de reintentar. Detalle: ' + e.message);
+                    }
+                    continue;
+                }
+
+                if (estado.status === 'auth') {
+                    const e = new Error(estado.error); e.auth = true; throw e;
+                }
+                if (estado.status === 'complete') return { ...estado.resultado, inicio: estado.inicio };
+                if (estado.status === 'error') return { ok: false, error: estado.error, inicio: estado.inicio };
+            }
+        }
+
+        // Al abrir la pantalla: si quedó una ejecución sin ver su resultado, retomarla.
+        (async function retomarJobPendiente() {
+            const jobId = localStorage.getItem(JOB_KEY);
+            if (!jobId) return;
+            mostrarProcesando('Retomando la última ejecución del alta de muestras.');
+            try {
+                await seguirJob(jobId, true);
+            } catch (err) {
+                // El jobId queda guardado: si el servidor ya no conoce la ejecución, el estado vuelve
+                // como 'error' (no como excepción) y seguirJob lo borra.
+                mostrarErrorGeneral(err);
+            }
+        })();
+
+        function mostrarOmitidas(filas) {
+            if (!filas || filas.length === 0) return;
+            const bOmit = document.getElementById('bloque-omitidas');
+            document.getElementById('contador-omitidas').textContent = filas.length;
+            const tbodyOmit = document.querySelector('#tabla-omitidas tbody');
+            tbodyOmit.innerHTML = '';
+            filas.forEach(o => {
+                tbodyOmit.innerHTML += `
+                    <tr>
+                        <td class="font-monospace">${escapeHtml(o.CodigoUbicacion)}</td>
+                        <td><strong>${escapeHtml(o.CodigoArticulo)}</strong></td>
+                        <td class="text-center">${escapeHtml(o.CantidadAjuste)}</td>
+                        <td><span class="badge bg-warning text-dark">${escapeHtml(o.Resultado)}</span></td>
+                    </tr>`;
+            });
+            bOmit.style.display = 'block';
+        }
     </script>
 </body>
 </html>
