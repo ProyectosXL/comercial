@@ -30,6 +30,19 @@ $imageOn = ($checkedValue === 'central') ? 'css/bandera_con_sol__55757_std.jpg' 
 $imageOff = ($checkedValue === 'central') ? 'css/UY.jpg' : 'css/bandera_con_sol__55757_std.jpg';
 $paisActual = ($checkedValue === 'central') ? 'ARGENTINA' : 'URUGUAY';
 
+$canalesDisponibles = ($checkedValue === 'uy')
+  ? [
+      'LOCALES PROPIOS' => 'Locales Propios',
+      'MAYORISTA' => 'Mayorista',
+    ]
+  : [
+      'LOCALES PROPIOS' => 'Locales Propios',
+      'FRANQUICIAS' => 'Franquicias',
+      'FRANQUICIAS GA' => 'Franquicias GA',
+      'CENTRAL_MAYORISTAS' => 'Central - Mayoristas',
+      'CENTRAL_FRANQUICIAS' => 'Central - Franquicias',
+    ];
+
 ?>    
 
 <html>
@@ -231,9 +244,9 @@ $hoy = date("Y-m-d");
         <label class="form-label fw-bold"><i class="fa fa-building me-1"></i>Tipo Sucursal</label>
         <select id="tipoSucursal" class="form-control basic-multiple" name="tipoSucursal[]" multiple>
           <option disabled></option>
-          <option value="LOCALES PROPIOS" <?= (isset($_GET['tipoSucursal']) && in_array('LOCALES PROPIOS', (array)$_GET['tipoSucursal'])) ? 'selected' : '' ?>>Locales Propios</option>
-          <option value="FRANQUICIAS" <?= (isset($_GET['tipoSucursal']) && in_array('FRANQUICIAS', (array)$_GET['tipoSucursal'])) ? 'selected' : '' ?>>Franquicias</option>
-          <option value="FRANQUICIAS GA" <?= (isset($_GET['tipoSucursal']) && in_array('FRANQUICIAS GA', (array)$_GET['tipoSucursal'])) ? 'selected' : '' ?>>Franquicias GA</option>
+          <?php foreach ($canalesDisponibles as $valorCanal => $labelCanal) { ?>
+            <option value="<?= $valorCanal ?>" <?= (isset($_GET['tipoSucursal']) && in_array($valorCanal, (array)$_GET['tipoSucursal'])) ? 'selected' : '' ?>><?= $labelCanal ?></option>
+          <?php } ?>
         </select>
       </div>
       

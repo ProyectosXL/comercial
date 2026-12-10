@@ -138,6 +138,12 @@ const buscar = () =>{
         } else if (venta.TIPO_SUCURSAL === 'FRANQUICIAS GA') {
           tdTipo.style.fontWeight = 'bold';
           tdTipo.style.color = '#7952b3';
+        } else if (venta.TIPO_SUCURSAL === 'CENTRAL') {
+          tdTipo.style.fontWeight = 'bold';
+          tdTipo.style.color = '#d97706';
+        } else if (venta.TIPO_SUCURSAL === 'MAYORISTA') {
+          tdTipo.style.fontWeight = 'bold';
+          tdTipo.style.color = '#b45309';
         } else {
           tdTipo.style.fontWeight = 'normal';
           tdTipo.style.color = '#006600';

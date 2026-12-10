@@ -4,9 +4,9 @@
 class Venta
 {
 
-    private function formatearParaIn($valor, $esTipoSucursal = false) {
+    private function parsearItemsFiltro($valor) {
         if (empty($valor) || $valor === '%') {
-            return '';
+            return [];
         }
         
         if (is_array($valor)) {
@@ -14,7 +14,7 @@ class Venta
         } else {
             $valorLimpio = trim($valor);
             if ($valorLimpio === '' || $valorLimpio === '%') {
-                return '';
+                return [];
             }
             $items = str_getcsv($valorLimpio, ',', "'");
         }
@@ -23,22 +23,68 @@ class Venta
         foreach ($items as $item) {
             $item = trim($item, " \t\n\r\0\x0B'\"");
             if ($item !== '' && $item !== '%') {
-                if ($esTipoSucursal) {
-                    $itemUpper = strtoupper($item);
-                    if ($itemUpper === 'PROPIOS' || $itemUpper === 'LOCALES PROPIOS') {
-                        $item = 'LOCALES PROPIOS';
-                    } elseif ($itemUpper === 'FRANQUICIAS' || $itemUpper === 'FRANQUICIA') {
-                        $item = 'FRANQUICIAS';
-                    } elseif ($itemUpper === 'FRANQUICIAS_GA' || $itemUpper === 'FRANQUICIAS GA') {
-                        $item = 'FRANQUICIAS GA';
-                    }
-                }
-                $itemEscaped = str_replace("'", "''", $item);
-                $limpios[] = "'$itemEscaped'";
+                $limpios[] = $item;
             }
         }
         
-        return empty($limpios) ? '' : implode(',', $limpios);
+        return $limpios;
+    }
+
+    private function formatearParaIn($valor) {
+        $items = $this->parsearItemsFiltro($valor);
+        if (empty($items)) {
+            return '';
+        }
+        
+        $limpios = [];
+        foreach ($items as $item) {
+            $itemEscaped = str_replace("'", "''", $item);
+            $limpios[] = "'$itemEscaped'";
+        }
+        
+        return implode(',', $limpios);
+    }
+
+    private function construirFiltroTipoSucursal($valor) {
+        $items = $this->parsearItemsFiltro($valor);
+        if (empty($items)) {
+            return '';
+        }
+
+        $canalesSimples = [];
+        $condiciones = [];
+
+        foreach ($items as $item) {
+            $itemUpper = strtoupper($item);
+            if ($itemUpper === 'PROPIOS' || $itemUpper === 'LOCALES PROPIOS') {
+                $canalesSimples['LOCALES PROPIOS'] = "'LOCALES PROPIOS'";
+            } elseif ($itemUpper === 'FRANQUICIAS' || $itemUpper === 'FRANQUICIA') {
+                $canalesSimples['FRANQUICIAS'] = "'FRANQUICIAS'";
+            } elseif ($itemUpper === 'FRANQUICIAS_GA' || $itemUpper === 'FRANQUICIAS GA') {
+                $canalesSimples['FRANQUICIAS GA'] = "'FRANQUICIAS GA'";
+            } elseif ($itemUpper === 'CENTRAL') {
+                $canalesSimples['CENTRAL'] = "'CENTRAL'";
+            } elseif ($itemUpper === 'CENTRAL_MAYORISTAS' || $itemUpper === 'CENTRAL - MAYORISTAS') {
+                $condiciones['CENTRAL_MAYORISTAS'] = "(V.CANAL = 'CENTRAL' AND V.DESC_SUCURSAL = 'MAYORISTAS')";
+            } elseif ($itemUpper === 'CENTRAL_FRANQUICIAS' || $itemUpper === 'CENTRAL - FRANQUICIAS') {
+                $condiciones['CENTRAL_FRANQUICIAS'] = "(V.CANAL = 'CENTRAL' AND V.DESC_SUCURSAL = 'FRANQUICIAS')";
+            } elseif ($itemUpper === 'MAYORISTA' || $itemUpper === 'MAYORISTAS') {
+                $canalesSimples['MAYORISTA'] = "'MAYORISTA'";
+            } else {
+                $itemEscaped = str_replace("'", "''", $item);
+                $canalesSimples[$itemUpper] = "'$itemEscaped'";
+            }
+        }
+
+        $partes = [];
+        if (!empty($canalesSimples)) {
+            $partes[] = "V.CANAL IN (" . implode(',', array_values($canalesSimples)) . ")";
+        }
+        foreach ($condiciones as $cond) {
+            $partes[] = $cond;
+        }
+
+        return empty($partes) ? '' : " AND (" . implode(' OR ', $partes) . ") ";
     }
 
     /**
@@ -56,7 +102,7 @@ class Venta
         require_once $conexionPath;
 
         $conexion = new Conexion();
-        $esCentral = (isset($_SESSION['entorno']) && $_SESSION['entorno'] == 'central');
+        $esCentral = (!isset($_SESSION['entorno']) || $_SESSION['entorno'] == 'central');
         $cid_central = $conexion->conectar($esCentral ? 'power' : 'power_uy');
 
         if ($cid_central === false) {
@@ -93,11 +139,8 @@ class Venta
             $sql .= " AND V.RUBRO IN ($rubroIn) ";
         }
 
-        // Filtro por tipo de sucursal basado en la columna CANAL
-        $tipoSucursalIn = $this->formatearParaIn($tipoSucursal, true);
-        if ($tipoSucursalIn !== '') {
-            $sql .= " AND V.CANAL IN ($tipoSucursalIn) ";
-        }
+        // Filtro por tipo de sucursal basado en la columna CANAL (y DESC_SUCURSAL para subcanales de CENTRAL)
+        $sql .= $this->construirFiltroTipoSucursal($tipoSucursal);
 
         $searchTrimmed = trim((string)$search);
         if ($searchTrimmed !== '') {
